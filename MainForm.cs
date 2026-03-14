@@ -56,7 +56,13 @@ namespace UnblockFilePreview
 
         public MainForm()
         {
-                Text = "Unblock File Preview (Trusted Files)";
+            try
+            {
+                var v = Application.ProductVersion ?? "?";
+                Text = $"Unblock File Preview ({v})";
+            }
+            catch { Text = "Unblock File Preview"; }
+
             try
             {
                 var assembly = Assembly.GetExecutingAssembly();
@@ -71,11 +77,8 @@ namespace UnblockFilePreview
                     Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 }
             }
-            catch
-            {
-                // Fallback to executable icon if embedded resource is not found
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            }
+            catch { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            
             Width = 1060;
             Height = 740;
             
