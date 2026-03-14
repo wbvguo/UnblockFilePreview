@@ -34,10 +34,16 @@ namespace UnblockFilePreview
         private readonly string[] defaultExtAllowlist = new[]
         {
             ".pdf", ".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".log",
-            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"
+            ".html", ".rtf", ".yaml", ".yml",
+            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff",
+            ".svg", ".webp", ".heic"
         };
 
-        private static readonly string[] officeExts = new[] { ".docx", ".xlsx", ".pptx" };
+        private static readonly string[] officeExts = new[] { 
+            ".doc", ".docx", ".docm",  // Word
+            ".xls", ".xlsx", ".xlsm", ".xlsb",  // Excel
+            ".ppt", ".pptx", ".pptm"   // PowerPoint
+        };
 
         // Layout constants (easy to tweak)
         private const int MarginX = 12;
@@ -115,7 +121,7 @@ namespace UnblockFilePreview
                 Checked = false
             };
             toolTip.SetToolTip(chkOfficeDocs,
-                "Adds .docx/.xlsx/.pptx to the allowed extension list.\r\n" +
+                "Adds Office document extensions (.doc/.docx, .xls/.xlsx, .ppt/.pptx, etc.) to the allowed list.\r\n" +
                 "Only enable this if you trust the file source.");
             chkOfficeDocs.CheckedChanged += (_, __) => SyncOfficeExtensionsToAllowedList();
 

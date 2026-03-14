@@ -71,7 +71,7 @@ This happens because Windows marks downloaded files with a "Mark of the Web" (MO
 
 2. **Configure options**:
    - **Recurse subfolders**: Check this to scan files in subdirectories as well
-   - **Include Office docs**: Check this to include Microsoft Office files (.docx, .xlsx, .pptx) in the scan
+   - **Include Office docs**: Check this to include Microsoft Office files (.doc/.docx, .xls/.xlsx, .ppt/.pptx, etc.) in the scan
    - **File types**: Select which file extensions to scan for (default includes PDFs, images, and text files)
 
 3. **Scan for blocked files**: Click "Scan" to find files that are blocked from preview. The results will appear in the file list.
