@@ -1,4 +1,4 @@
-# UnblockFilePreview <a href="https://github.com/wbvguo/UnblockFilePreview/"><img src="img/UnblockFilePreview.png" align="right" height="138" alt="Rtoolset website" /></a>
+# UnblockFilePreview <a href="https://github.com/wbvguo/UnblockFilePreview/"><img src="img/UnblockFilePreview.png" align="right" height="160" alt="UnblockFilePreview" /></a>
 
 
 When previewing files downloaded from the internet, you may see this warning:
@@ -21,43 +21,52 @@ This happens because Windows marks downloaded files with a "Mark of the Web" (MO
 
 ## Installation
 
+This software currently only supports Windows OS.
+
 ### Option 1: Download Release Executable
-
-**Requirements:**
-- Windows OS
-- .NET 8.0 Runtime (download from [Microsoft](https://dotnet.microsoft.com/download/dotnet/8.0) if not already installed)
-
-
 **Download and Run:**
-1. Download the latest release executable from the [Releases](https://github.com/yourusername/UnblockFilePreview/releases) page
+1. Download the latest release executable from the [Releases](https://github.com/wbvguo/UnblockFilePreview/releases) page
 2. Extract the files to a folder of your choice
 3. Run `UnblockFilePreview.exe` (no installation required)
 
 ### Option 2: Build from Source
 
 **Requirements:**
-- Windows OS
-- .NET 8.0 SDK (download from [Microsoft](https://dotnet.microsoft.com/download/dotnet/8.0))
+- .NET 8.0 SDK (download from [Microsoft](https://dotnet.microsoft.com/download/dotnet/8.0) if not already installed)
+
 
 **Building:**
 
 1. Clone or download this repository
-2. Open a terminal in the project directory
-3. Restore dependencies and build:
-   ```bash
+
+2. Open a Windows PowerShell terminal in the project directory
+
+3. Clean, restore dependencies, and build:
+   ```powershell
+   Remove-Item -Recurse -Force bin, obj -ErrorAction SilentlyContinue
    dotnet restore
    dotnet build
    ```
+
 4. Run the application:
-   ```bash
+   ```powershell
    dotnet run
    ```
    
    Or build a release executable:
-   ```bash
+
+   **1) Framework-dependent** (requires .NET 8 on the target machine):
+   ```powershell
    dotnet publish -c Release
    ```
-   The executable will be in `bin/Release/net8.0-windows/publish/`
+   Output: `bin/Release/net8.0-windows/publish/UnblockFilePreview.exe`
+   
+
+   **2) Self-contained single-file** (*recommended*; portable, no .NET install required):
+   ```powershell
+   dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+   ```
+   Output: `bin/Release/net8.0-windows/win-x64/publish/UnblockFilePreview.exe`
 
 ## Usage
 
@@ -84,8 +93,10 @@ This happens because Windows marks downloaded files with a "Mark of the Web" (MO
    - Select one or more files from the list
    - Click "Unblock Selected" to remove the "Mark of the Web" flag from the selected files
    - The log area will show the results of the operation
+   
+   > **Safety note:** Only unblock files from sources you trust! This utility removes Windows security warnings, so use it responsibly.
 
-> **Safety note:** Only unblock files from sources you trust! This utility removes Windows security warnings, so use it responsibly.
+> Note: after unblock, you may need to reopen Windows Explorer window to see the effects
 
 ## Project Details
 
