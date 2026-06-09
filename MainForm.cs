@@ -417,10 +417,16 @@ namespace UnblockFilePreview
 
         private async System.Threading.Tasks.Task<(int exitCode, string stdout, string stderr)> RunPowerShellAsync(string psScript)
         {
+            string script = @"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+" + psScript;
+            string encodedScript = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -Command " + QuoteForPowerShellCommand(psScript),
+                Arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + encodedScript,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -435,11 +441,6 @@ namespace UnblockFilePreview
             string stderr = await p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
             return (p.ExitCode, stdout, stderr);
-        }
-
-        private static string QuoteForPowerShellCommand(string s)
-        {
-            return "\"" + s.Replace("\"", "`\"") + "\"";
         }
 
         private static string PsSingleQuote(string s) => s.Replace("'", "''");

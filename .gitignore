@@ -69,4 +69,7 @@ TestResults/
 # ================================
 *.ps1.user
 
-logo*
+# ================================
+# Ignore the .gitignore file itself (optional)
+# ================================
+.gitignore
