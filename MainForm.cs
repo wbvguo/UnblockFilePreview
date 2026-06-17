@@ -27,6 +27,7 @@ namespace UnblockFilePreview
         private Label lblFiles = null!;
         private ListView lvFiles = null!;
         private TextBox txtLog = null!;
+        private bool updatingFileList;
 
         private readonly ToolTip toolTip = new ToolTip();
 
@@ -228,6 +229,8 @@ namespace UnblockFilePreview
 
             lvFiles.ItemChecked += (_, __) =>
             {
+                if (updatingFileList) return;
+
                 bool hasSelection = lvFiles.CheckedItems.Count > 0;
                 btnDryRun.Enabled = hasSelection;
                 btnUnblockSelected.Enabled = hasSelection;
@@ -420,13 +423,14 @@ namespace UnblockFilePreview
             string script = @"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
+$ProgressPreference = 'SilentlyContinue'
 " + psScript;
             string encodedScript = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + encodedScript,
+                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encodedScript,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -437,9 +441,11 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
             using var p = new Process { StartInfo = psi };
             p.Start();
-            string stdout = await p.StandardOutput.ReadToEndAsync();
-            string stderr = await p.StandardError.ReadToEndAsync();
+            var stdoutTask = p.StandardOutput.ReadToEndAsync();
+            var stderrTask = p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
             return (p.ExitCode, stdout, stderr);
         }
 
@@ -473,49 +479,26 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
             lvFiles.Items.Clear();
             Log("Scanning for blocked files (Mark of the Web / Zone.Identifier) ...");
 
-            string psFolder = PsSingleQuote(folder);
-            string recurse = chkRecurse.Checked ? "$true" : "$false";
-            string psExtArray = "@(" + string.Join(",", exts.Select(e => "'" + PsSingleQuote(e) + "'")) + ")";
-
-            // IMPORTANT: output LastWriteTimeStr as a string to avoid locale-specific JSON datetime parsing
-            string ps = $@"
-$folder = '{psFolder}'
-$recurse = {recurse}
-$exts = {psExtArray}
-
-$items = Get-ChildItem -LiteralPath $folder -File -Force -Recurse:$recurse |
-  Where-Object {{ $exts -contains $_.Extension.ToLower() }} |
-  ForEach-Object {{
-    $zi = Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
-    if ($zi) {{
-      [pscustomobject]@{{
-        FullName = $_.FullName
-        Name = $_.Name
-        Ext = $_.Extension
-        Length = $_.Length
-        LastWriteTimeStr = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
-      }}
-    }}
-  }}
-
-$items | ConvertTo-Json -Compress
-";
-
-            var (code, stdout, stderr) = await RunPowerShellAsync(ps);
-
-            if (!string.IsNullOrWhiteSpace(stderr))
-                Log("PS ERR: " + stderr.Trim());
-
-            if (code != 0)
+            List<FileRow> rows;
+            try
             {
-                Log($"Scan failed. Exit code: {code}");
+                var recurse = chkRecurse.Checked;
+                var progress = new Progress<int>(count =>
+                {
+                    Log($"Scanning... checked {count:N0} files");
+                });
+
+                rows = await System.Threading.Tasks.Task.Run(() => ScanBlockedFiles(folder, exts, recurse, progress));
+            }
+            catch (Exception ex)
+            {
+                Log("Scan failed: " + ex.Message);
                 btnScan.Enabled = true;
                 btnSelectFolder.Enabled = true;
                 return;
             }
 
-            var json = stdout.Trim();
-            if (string.IsNullOrWhiteSpace(json) || json == "null")
+            if (rows.Count == 0)
             {
                 Log("No blocked files found (within allowlist).");
                 btnScan.Enabled = true;
@@ -523,37 +506,39 @@ $items | ConvertTo-Json -Compress
                 return;
             }
 
-            List<FileRow> rows;
+            var items = rows.OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase)
+                .Select(r =>
+                {
+                    var item = new ListViewItem(r.Name)
+                    {
+                        Tag = r.FullName,
+                        Checked = true
+                    };
+                    item.SubItems.Add(r.Ext);
+                    item.SubItems.Add(FormatBytes(r.Length));
+                    item.SubItems.Add(r.LastWriteTimeStr);
+                    return item;
+                })
+                .ToArray();
+
+            updatingFileList = true;
+            lvFiles.BeginUpdate();
             try
             {
-                rows = ParseJsonRows(json);
+                lvFiles.Items.AddRange(items);
             }
-            catch (Exception ex)
+            finally
             {
-                Log("Failed to parse scan results: " + ex.Message);
-                btnScan.Enabled = true;
-                btnSelectFolder.Enabled = true;
-                return;
-            }
-
-            foreach (var r in rows.OrderBy(r => r.FullName, StringComparer.OrdinalIgnoreCase))
-            {
-                var item = new ListViewItem(r.Name)
-                {
-                    Tag = r.FullName,
-                    Checked = true
-                };
-                item.SubItems.Add(r.Ext);
-                item.SubItems.Add(FormatBytes(r.Length));
-                item.SubItems.Add(r.LastWriteTimeStr);
-                lvFiles.Items.Add(item);
+                lvFiles.EndUpdate();
+                updatingFileList = false;
             }
 
             Log($"Scan complete. Blocked files found: {rows.Count}");
 
             btnScan.Enabled = true;
             btnSelectFolder.Enabled = true;
-            btnUnblockSelected.Enabled = lvFiles.CheckedItems.Count > 0;
+            btnDryRun.Enabled = rows.Count > 0;
+            btnUnblockSelected.Enabled = rows.Count > 0;
         }
 
         // ---------------- Unblock logic ----------------
@@ -586,29 +571,39 @@ $items | ConvertTo-Json -Compress
 
             Log($"Unblocking {paths.Length} file(s) ...");
 
+            var pathsFile = Path.GetTempFileName();
+            await File.WriteAllLinesAsync(pathsFile, paths, new UTF8Encoding(false));
             string whatIf = "";
-            string psPaths = "@(" + string.Join(",", paths.Select(p => "'" + PsSingleQuote(p) + "'")) + ")";
+            string psPathsFile = PsSingleQuote(pathsFile);
 
             string ps = $@"
-$paths = {psPaths}
+$paths = Get-Content -LiteralPath '{psPathsFile}' -Encoding UTF8
 foreach ($p in $paths) {{
   try {{
-    Unblock-File -LiteralPath $p -ErrorAction Continue{whatIf}
-    Write-Output $p
+    Unblock-File -LiteralPath $p -ErrorAction Stop{whatIf}
   }} catch {{
     Write-Error ""Failed: $p -> $($_.Exception.Message)""
   }}
 }}
 ";
 
-            var (code, _, stderr) = await RunPowerShellAsync(ps);
-
-            if (!string.IsNullOrWhiteSpace(stderr))
-                Log("PS ERR: " + stderr.Trim());
-
-            if (code != 0)
+            (int code, string stderr) result;
+            try
             {
-                Log($"Unblock step failed. Exit code: {code}");
+                var (code, _, stderr) = await RunPowerShellAsync(ps);
+                result = (code, stderr);
+            }
+            finally
+            {
+                TryDeleteFile(pathsFile);
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.stderr))
+                Log("PS ERR: " + result.stderr.Trim());
+
+            if (result.code != 0)
+            {
+                Log($"Unblock step failed. Exit code: {result.code}");
             }
             else
             {
@@ -643,29 +638,39 @@ foreach ($p in $paths) {{
 
             Log($"Dry run: {paths.Length} file(s) ...");
 
+            var pathsFile = Path.GetTempFileName();
+            await File.WriteAllLinesAsync(pathsFile, paths, new UTF8Encoding(false));
             string whatIf = " -WhatIf";
-            string psPaths = "@(" + string.Join(",", paths.Select(p => "'" + PsSingleQuote(p) + "'")) + ")";
+            string psPathsFile = PsSingleQuote(pathsFile);
 
             string ps = $@"
-$paths = {psPaths}
+$paths = Get-Content -LiteralPath '{psPathsFile}' -Encoding UTF8
 foreach ($p in $paths) {{
   try {{
-    Unblock-File -LiteralPath $p -ErrorAction Continue{whatIf}
-    Write-Output $p
+    Unblock-File -LiteralPath $p -ErrorAction Stop{whatIf}
   }} catch {{
     Write-Error ""Failed: $p -> $($_.Exception.Message)""
   }}
 }}
 ";
 
-            var (code, _, stderr) = await RunPowerShellAsync(ps);
-
-            if (!string.IsNullOrWhiteSpace(stderr))
-                Log("PS ERR: " + stderr.Trim());
-
-            if (code != 0)
+            (int code, string stderr) result;
+            try
             {
-                Log($"Dry run step failed. Exit code: {code}");
+                var (code, _, stderr) = await RunPowerShellAsync(ps);
+                result = (code, stderr);
+            }
+            finally
+            {
+                TryDeleteFile(pathsFile);
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.stderr))
+                Log("PS ERR: " + result.stderr.Trim());
+
+            if (result.code != 0)
+            {
+                Log($"Dry run step failed. Exit code: {result.code}");
             }
             else
             {
@@ -688,6 +693,126 @@ foreach ($p in $paths) {{
             int i = 0;
             while (v >= 1024 && i < suffix.Length - 1) { v /= 1024; i++; }
             return $"{v:0.##} {suffix[i]}";
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch
+            {
+                // Best-effort cleanup only.
+            }
+        }
+
+        private static List<FileRow> ScanBlockedFiles(string folder, string[] exts, bool recurse, IProgress<int> progress)
+        {
+            var rows = new List<FileRow>();
+            var allowedExts = new HashSet<string>(exts, StringComparer.OrdinalIgnoreCase);
+            var scanned = 0;
+
+            foreach (var path in EnumerateFilesSafe(folder, recurse))
+            {
+                scanned++;
+                if (scanned % 1000 == 0)
+                    progress.Report(scanned);
+
+                FileInfo info;
+                try
+                {
+                    info = new FileInfo(path);
+                    if (!allowedExts.Contains(info.Extension))
+                        continue;
+
+                    if (!HasZoneIdentifier(path))
+                        continue;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                rows.Add(new FileRow
+                {
+                    FullName = info.FullName,
+                    Name = info.Name,
+                    Ext = info.Extension,
+                    Length = info.Length,
+                    LastWriteTimeStr = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                });
+            }
+
+            return rows;
+        }
+
+        private static IEnumerable<string> EnumerateFilesSafe(string folder, bool recurse)
+        {
+            if (!recurse)
+            {
+                string[] files;
+                try
+                {
+                    files = Directory.GetFiles(folder);
+                }
+                catch
+                {
+                    yield break;
+                }
+
+                foreach (var file in files)
+                    yield return file;
+
+                yield break;
+            }
+
+            var pending = new Stack<string>();
+            pending.Push(folder);
+
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+
+                string[] files;
+                try
+                {
+                    files = Directory.GetFiles(current);
+                }
+                catch
+                {
+                    files = Array.Empty<string>();
+                }
+
+                foreach (var file in files)
+                    yield return file;
+
+                string[] dirs;
+                try
+                {
+                    dirs = Directory.GetDirectories(current);
+                }
+                catch
+                {
+                    dirs = Array.Empty<string>();
+                }
+
+                foreach (var dir in dirs)
+                    pending.Push(dir);
+            }
+        }
+
+        private static bool HasZoneIdentifier(string path)
+        {
+            try
+            {
+                using var stream = new FileStream(path + ":Zone.Identifier", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return stream.Length >= 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private sealed class FileRow
