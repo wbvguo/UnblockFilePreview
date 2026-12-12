@@ -55,18 +55,17 @@ This software currently only supports Windows OS.
    
    Or build a release executable:
 
-   **1) Framework-dependent** (requires .NET 8 on the target machine):
-   ```powershell
-   dotnet publish -c Release
-   ```
-   Output: `bin/Release/net8.0-windows/publish/UnblockFilePreview.exe`
-   
-
-   **2) Self-contained single-file** (*recommended*; portable, no .NET install required):
+   **1) Self-contained single-file** (*recommended*; portable, no .NET install required):
    ```powershell
    dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
    ```
    Output: `bin/Release/net8.0-windows/win-x64/publish/UnblockFilePreview.exe`
+
+   **2) Framework-dependent** (requires .NET 8 on the target machine):
+   ```powershell
+   dotnet publish -c Release
+   ```
+   Output: `bin/Release/net8.0-windows/publish/UnblockFilePreview.exe`
 
 ## Usage
 
