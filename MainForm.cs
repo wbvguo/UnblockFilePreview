@@ -18,6 +18,7 @@ namespace UnblockFilePreview
 
         private CheckBox chkRecurse = null!;
         private CheckBox chkOfficeDocs = null!;
+        private CheckBox chkSourceCode = null!;
 
         private CheckedListBox clbExts = null!;
         private Button btnScan = null!;
@@ -31,7 +32,7 @@ namespace UnblockFilePreview
 
         private readonly ToolTip toolTip = new ToolTip();
 
-        // Safer default allowlist: common preview-friendly formats (NO Office by default).
+        // Base allowlist: common preview-friendly formats; Office extensions are added separately.
         private readonly string[] defaultExtAllowlist = new[]
         {
             ".pdf", ".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".log",
@@ -44,6 +45,24 @@ namespace UnblockFilePreview
             ".doc", ".docx", ".docm",  // Word
             ".xls", ".xlsx", ".xlsm", ".xlsb",  // Excel
             ".ppt", ".pptx", ".pptm"   // PowerPoint
+        };
+
+        // Source-code formats are opt-in because removing MOTW from executable scripts
+        // has a higher security impact than unblocking ordinary preview files.
+        private static readonly string[] sourceCodeExts = new[]
+        {
+            ".py", ".pyw", ".pyi", ".ipynb",   // Python / Jupyter
+            ".r", ".rmd", ".qmd",              // R, R Markdown, Quarto
+            ".sh", ".bash", ".zsh", ".fish",  // Unix shells
+            ".ksh", ".csh", ".tcsh", ".command",
+            ".ps1", ".psm1", ".psd1",          // PowerShell
+            ".bat", ".cmd",                     // Windows command scripts
+            ".js", ".mjs", ".cjs", ".jsx",    // JavaScript / TypeScript
+            ".ts", ".tsx",
+            ".cc", ".cpp",                      // C++
+            ".rs",                               // Rust
+            ".m", ".mlx",                       // MATLAB
+            ".rb", ".pl", ".php", ".lua", ".jl"
         };
 
         // Layout constants (easy to tweak)
@@ -114,20 +133,57 @@ namespace UnblockFilePreview
 
             // ---- Row 2: options ----
             int optionsTop = TopY + 40;
-            chkRecurse = new CheckBox { Left = MarginX + 65, Top = optionsTop, Width = 160, Text = "Include subfolders", Checked = false };
+            var includeOptions = new FlowLayoutPanel
+            {
+                Left = MarginX,
+                Top = optionsTop,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            var lblInclude = new Label
+            {
+                Width = 65,
+                Height = 24,
+                Text = "Include:",
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 2, 0, 0)
+            };
+            chkRecurse = new CheckBox
+            {
+                AutoSize = true,
+                Text = "subfolders",
+                Checked = true,
+                Margin = new Padding(0, 3, 18, 0)
+            };
 
             chkOfficeDocs = new CheckBox
             {
-                Left = MarginX + 65 + 160 + 15,
-                Top = optionsTop,
-                Width = 450,
-                Text = "Include Office documents (Word / Excel / PowerPoint)",
-                Checked = false
+                AutoSize = true,
+                Text = "Office documents (Word/Excel/PowerPoint)",
+                Checked = true,
+                Margin = new Padding(0, 3, 18, 0)
             };
             toolTip.SetToolTip(chkOfficeDocs,
                 "Adds Office document extensions (.doc/.docx, .xls/.xlsx, .ppt/.pptx, etc.) to the allowed list.\r\n" +
                 "Only enable this if you trust the file source.");
             chkOfficeDocs.CheckedChanged += (_, __) => SyncOfficeExtensionsToAllowedList();
+
+            chkSourceCode = new CheckBox
+            {
+                AutoSize = true,
+                Text = "code scripts",
+                Checked = false,
+                Margin = new Padding(0, 3, 0, 0)
+            };
+            toolTip.SetToolTip(chkSourceCode,
+                "Adds Python, R, MATLAB, C++, Rust, shell, Quarto, PowerShell, JavaScript and other source extensions.\r\n" +
+                "Only enable this if you trust the file source; unblocked scripts may be executable.");
+            chkSourceCode.CheckedChanged += (_, __) => SyncSourceCodeExtensionsToAllowedList();
+
+            includeOptions.Controls.AddRange(new Control[] { lblInclude, chkRecurse, chkOfficeDocs, chkSourceCode });
 
             // ---- Two-column area ----
             // Left: allowlist + buttons underneath
@@ -154,6 +210,8 @@ namespace UnblockFilePreview
 
             foreach (var ext in defaultExtAllowlist.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x))
                 clbExts.Items.Add(ext, true);
+
+            SyncOfficeExtensionsToAllowedList();
 
             toolTip.SetToolTip(clbExts, "Only blocked files with these extensions will be listed/unblocked.");
 
@@ -259,8 +317,7 @@ namespace UnblockFilePreview
             Controls.Add(txtFolder);
             Controls.Add(btnSelectFolder);
 
-            Controls.Add(chkRecurse);
-            Controls.Add(chkOfficeDocs);
+            Controls.Add(includeOptions);
 
             Controls.Add(lblExt);
             Controls.Add(clbExts);
@@ -364,9 +421,19 @@ namespace UnblockFilePreview
         // Toggle: add/remove Office extensions in the allowlist UI (checked by default when added).
         private void SyncOfficeExtensionsToAllowedList()
         {
-            if (chkOfficeDocs.Checked)
+            SyncExtensionsToAllowedList(officeExts, chkOfficeDocs.Checked);
+        }
+
+        private void SyncSourceCodeExtensionsToAllowedList()
+        {
+            SyncExtensionsToAllowedList(sourceCodeExts, chkSourceCode.Checked);
+        }
+
+        private void SyncExtensionsToAllowedList(string[] extensions, bool include)
+        {
+            if (include)
             {
-                foreach (var ext in officeExts)
+                foreach (var ext in extensions)
                 {
                     int idx = IndexOfItem(clbExts, ext);
                     if (idx < 0)
@@ -381,7 +448,7 @@ namespace UnblockFilePreview
                 for (int i = clbExts.Items.Count - 1; i >= 0; i--)
                 {
                     var item = (clbExts.Items[i]?.ToString() ?? "").Trim();
-                    if (officeExts.Contains(item, StringComparer.OrdinalIgnoreCase))
+                    if (extensions.Contains(item, StringComparer.OrdinalIgnoreCase))
                         clbExts.Items.RemoveAt(i);
                 }
             }
@@ -564,58 +631,85 @@ $ProgressPreference = 'SilentlyContinue'
             btnDryRun.Enabled = false;
             btnScan.Enabled = false;
             btnSelectFolder.Enabled = false;
+            lvFiles.Enabled = false;
 
-            var paths = lvFiles.CheckedItems.Cast<ListViewItem>()
-                           .Select(i => (string)i.Tag!)
-                           .ToArray();
+            var selectedItems = lvFiles.CheckedItems.Cast<ListViewItem>().ToArray();
+            var paths = selectedItems.Select(i => (string)i.Tag!).ToArray();
 
             Log($"Unblocking {paths.Length} file(s) ...");
 
-            var pathsFile = Path.GetTempFileName();
-            await File.WriteAllLinesAsync(pathsFile, paths, new UTF8Encoding(false));
-            string whatIf = "";
-            string psPathsFile = PsSingleQuote(pathsFile);
+            string? pathsFile = null;
+            try
+            {
+                pathsFile = Path.GetTempFileName();
+                await File.WriteAllLinesAsync(pathsFile, paths, new UTF8Encoding(false));
+                string psPathsFile = PsSingleQuote(pathsFile);
 
-            string ps = $@"
+                string ps = $@"
 $paths = Get-Content -LiteralPath '{psPathsFile}' -Encoding UTF8
-foreach ($p in $paths) {{
+$unblockedPaths = @(foreach ($p in $paths) {{
   try {{
-    Unblock-File -LiteralPath $p -ErrorAction Stop{whatIf}
+    Unblock-File -LiteralPath $p -ErrorAction Stop
+    ""$p""
   }} catch {{
     Write-Error ""Failed: $p -> $($_.Exception.Message)""
   }}
-}}
+}})
+ConvertTo-Json -InputObject $unblockedPaths -Compress
 ";
 
-            (int code, string stderr) result;
-            try
+                var (code, stdout, stderr) = await RunPowerShellAsync(ps);
+
+                if (!string.IsNullOrWhiteSpace(stderr))
+                    Log("PS ERR: " + stderr.Trim());
+
+                if (code != 0)
+                    Log($"Unblock step failed. Exit code: {code}");
+
+                var unblockedPaths = new HashSet<string>(
+                    string.IsNullOrWhiteSpace(stdout)
+                        ? Array.Empty<string>()
+                        : JsonSerializer.Deserialize<string[]>(stdout) ?? Array.Empty<string>(),
+                    StringComparer.OrdinalIgnoreCase);
+
+                int unblockedCount = 0;
+                updatingFileList = true;
+                lvFiles.BeginUpdate();
+                try
+                {
+                    foreach (var item in selectedItems)
+                    {
+                        if (unblockedPaths.Contains((string)item.Tag!))
+                        {
+                            lvFiles.Items.Remove(item);
+                            unblockedCount++;
+                        }
+                    }
+                }
+                finally
+                {
+                    lvFiles.EndUpdate();
+                    updatingFileList = false;
+                }
+
+                Log($"Unblock complete. Unblocked: {unblockedCount}; failed: {paths.Length - unblockedCount}.");
+            }
+            catch (Exception ex)
             {
-                var (code, _, stderr) = await RunPowerShellAsync(ps);
-                result = (code, stderr);
+                Log("Unblock failed: " + ex.Message);
             }
             finally
             {
-                TryDeleteFile(pathsFile);
-            }
+                if (pathsFile != null)
+                    TryDeleteFile(pathsFile);
 
-            if (!string.IsNullOrWhiteSpace(result.stderr))
-                Log("PS ERR: " + result.stderr.Trim());
-
-            if (result.code != 0)
-            {
-                Log($"Unblock step failed. Exit code: {result.code}");
+                lvFiles.Enabled = true;
+                btnScan.Enabled = true;
+                btnSelectFolder.Enabled = true;
+                bool hasSelection = lvFiles.CheckedItems.Count > 0;
+                btnDryRun.Enabled = hasSelection;
+                btnUnblockSelected.Enabled = hasSelection;
             }
-            else
-            {
-                Log("Unblock complete. Refreshing list ...");
-                await ScanAsync();
-            }
-
-            btnScan.Enabled = true;
-            btnSelectFolder.Enabled = true;
-            bool hasSelection = lvFiles.CheckedItems.Count > 0;
-            btnDryRun.Enabled = hasSelection;
-            btnUnblockSelected.Enabled = hasSelection;
         }
 
         private async System.Threading.Tasks.Task DryRunSelectedAsync()

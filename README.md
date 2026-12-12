@@ -5,7 +5,7 @@ When previewing files downloaded from the internet, you may see this warning:
 
 > **"The file you are attempting to preview could harm your computer. If you trust the file and the source you received it from, open it to view its contents."**
 
-This happens because Windows marks downloaded files with a "Mark of the Web" (MOTW) flag, which blocks preview functionality for security reasons. **UnblockFilePreview** removes this flag from trusted files, enabling preview in File Explorer for PDFs, images, text documents, and other blocked files.
+This happens because Windows marks downloaded files with a "Mark of the Web" (MOTW) flag, which blocks preview functionality for security reasons. **UnblockFilePreview** removes this flag from trusted files, enabling preview in File Explorer for PDFs, images, text documents, scripts, and other blocked files.
 
 
 ## Before and After UnblockFilePreview
@@ -81,6 +81,7 @@ This software currently only supports Windows OS.
 2. **Configure options**:
    - **Recurse subfolders**: Check this to scan files in subdirectories as well
    - **Include Office docs**: Check this to include Microsoft Office files (.doc/.docx, .xls/.xlsx, .ppt/.pptx, etc.) in the scan
+   - **Include Code scripts**: Check this to include Python, R, MATLAB, C++, Rust, shell, R Markdown, Quarto, PowerShell, JavaScript/TypeScript, and other common script formats
    - **File types**: Select which file extensions to scan for (default includes PDFs, images, and text files)
 
 3. **Scan for blocked files**: Click "Scan" to find files that are blocked from preview. The results will appear in the file list.
